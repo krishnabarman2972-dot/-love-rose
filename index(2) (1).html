@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#030207">
+<title>I Love You — 22,000 Whispers</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030207;color:#fff}
+body{font-family:Georgia,serif;background:radial-gradient(ellipse at 50% 42%,#19091b 0%,#08040d 48%,#020105 100%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.top{position:absolute;top:6.5%;left:0;right:0;text-align:center;font:10px/1.5 Arial,sans-serif;letter-spacing:.3em;color:#e9a8d0;opacity:.82;pointer-events:none}
+.bottom{position:absolute;bottom:7%;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 0 18px #ff70bd}
+.main{font-size:clamp(25px,7vw,38px);letter-spacing:.22em;color:#ffe5f3;opacity:0;animation:show 2s 5s forwards}
+.sub{font:10px Arial,sans-serif;letter-spacing:.32em;color:#d99abb;margin-top:12px;opacity:0;animation:show 2s 6s forwards}
+.controls{position:absolute;right:14px;top:14px;display:flex;gap:8px}
+button{border:1px solid #a9588c;background:#170a19;color:#ffe0f2;border-radius:30px;padding:9px 12px;font:10px Arial,sans-serif;letter-spacing:.1em}
+.hint{position:absolute;bottom:2.5%;left:0;right:0;text-align:center;font:9px Arial,sans-serif;letter-spacing:.18em;color:#b987aa;opacity:.65}
+@keyframes show{to{opacity:1}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="top">22,000 LITTLE WHISPERS · ONE FEELING</div>
+<div class="controls"><button id="sound">♫ SOUND OFF</button><button id="replay">↻ REPLAY</button></div>
+<div class="bottom"><div class="main">I LOVE YOU</div><div class="sub">SOME FEELINGS BLOOM WITHOUT WORDS</div></div>
+<div class="hint">TAP ANYWHERE TO WATCH THE ROSE BLOOM AGAIN</div>
+<script>
+(()=>{
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d',{alpha:false});
+let W=0,H=0,D=1,start=performance.now(),sound=false,audio=null,last=0;
+const TAU=Math.PI*2, COUNT=22000, petals=[], words=[];
+let seed=74123; const rand=()=>((seed=(seed*1664525+1013904223)>>>0)/4294967296);
+function resize(){D=Math.min(devicePixelRatio||1,1.25);W=innerWidth;H=innerHeight;canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);ctx.setTransform(D,0,0,D,0,0)}
+// Each petal is a curved, cupped 3D surface. Four overlapping rings form a full rose.
+const rings=[
+ {n:8, radius:.08,len:.62,width:.39,tilt:.06,z:-.08},
+ {n:10,radius:.04,len:.52,width:.34,tilt:.30,z:.015},
+ {n:12,radius:.02,len:.40,width:.29,tilt:.60,z:.11},
+ {n:13,radius:.00,len:.29,width:.24,tilt:.88,z:.20}
+];
+function petalPoint(r,k,u,v,bloom){
+ const a=TAU*k/r.n + r.z*1.4 + (rand()-.5)*.025;
+ const spread=(.18+.82*bloom);
+ const len=r.len*(.18+.82*bloom);
+ const width=r.width*(.16+.84*bloom);
+ const across=(v*2-1)*Math.pow(Math.sin(Math.PI*u),.72)*width;
+ const along=u*len;
+ const ca=Math.cos(a),sa=Math.sin(a);
+ // curled edge and cupped centre
+ const cup=.15*Math.sin(Math.PI*u)+.10*(v*2-1)*(v*2-1);
+ let x=r.radius*ca + along*ca - across*sa;
+ let y=r.radius*sa + along*sa + across*ca;
+ let z=r.z + cup + .10*Math.sin(Math.PI*u)*(1-Math.abs(v*2-1)) - r.tilt*u*.22;
+ // As bloom opens, petals fan outward and flatten slightly.
+ x*=spread; y*=spread; z*=.78+.22*bloom;
+ return {x,y,z,a,u,v,ring:r};
+}
+function build(){
+ words.length=0; petals.length=0;
+ rings.forEach((r,ri)=>{
+   for(let k=0;k<r.n;k++){
+     const verts=[];
+     for(let j=0;j<=8;j++)for(let q=0;q<=6;q++)verts.push({u:j/8,v:q/6});
+     petals.push({r,k,ri,verts});
+   }
+ });
+ // distribute exactly 22,000 I LOVE YOU labels over the rose's petal surfaces
+ for(let i=0;i<COUNT;i++){
+   let ri=i%rings.length,r=rings[ri],k=Math.floor(i/rings.length)%r.n;
+   let u=.06+rand()*.91,v=.04+rand()*.92;
+   words.push({ri,k,u,v,alpha:.52+rand()*.45,size:.75+rand()*.75,phase:rand()*TAU});
+ }
+}
+function project(p,rot,cx,cy,scale){
+ let x=p.x*Math.cos(rot)-p.y*Math.sin(rot);
+ let y=p.x*Math.sin(rot)+p.y*Math.cos(rot);
+ let z=p.z;
+ // slight camera perspective
+ const persp=1/(1+z*.24);
+ return {x:cx+x*scale*persp,y:cy-(y*.78-z*.34)*scale*persp,z};
+}
+function drawStem(cx,cy,scale,bloom,t){
+ const bottom=Math.min(H*.87,cy+scale*1.05),top=cy+scale*.25;
+ ctx.save();ctx.lineCap='round';
+ let g=ctx.createLinearGradient(cx,top,cx,bottom);g.addColorStop(0,'#8cf1a5');g.addColorStop(.45,'#28784b');g.addColorStop(1,'#0b3829');
+ ctx.strokeStyle=g;ctx.lineWidth=Math.max(3,scale*.035);ctx.beginPath();ctx.moveTo(cx,top);ctx.bezierCurveTo(cx-scale*.10,top+scale*.32,cx+scale*.12,top+scale*.63,cx,bottom);ctx.stroke();
+ for(const side of [-1,1]){
+  ctx.save();ctx.translate(cx,cy+scale*(side<0?.63:.83));ctx.rotate(side*.55);
+  let lg=ctx.createLinearGradient(0,0,side*scale*.4,-scale*.13);lg.addColorStop(0,'#164a32');lg.addColorStop(.5,'#4cae68');lg.addColorStop(1,'#143d2c');
+  ctx.fillStyle=lg;ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(side*scale*.14,-scale*.19,side*scale*.35,-scale*.20,side*scale*.42,-scale*.10);ctx.bezierCurveTo(side*scale*.27,scale*.02,side*scale*.12,scale*.06,0,0);ctx.fill();
+  ctx.strokeStyle='rgba(177,255,190,.55)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(side*scale*.2,-scale*.10,side*scale*.38,-scale*.12);ctx.stroke();ctx.restore();
+ }
+ ctx.restore();
+}
+function render(t){
+ const elapsed=t-start,progress=Math.max(0,Math.min(1,elapsed/4800));
+ const bloom=1-Math.pow(1-progress,2.5),rot=Math.sin(t*.00018)*.12;
+ ctx.fillStyle='#030207';ctx.fillRect(0,0,W,H);
+ let bg=ctx.createRadialGradient(W*.5,H*.40,2,W*.5,H*.43,Math.min(W,H)*.65);
+ bg.addColorStop(0,'rgba(102,25,81,.25)');bg.addColorStop(.55,'rgba(34,10,33,.10)');bg.addColorStop(1,'rgba(0,0,0,0)');
+ ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ const scale=Math.min(W*.90,H*.66),cx=W*.5,cy=H*.405;
+ drawStem(cx,cy,scale,bloom,t);
+ // Soft translucent petal volume beneath the word-particles.
+ for(let ri=0;ri<rings.length;ri++){
+  const r=rings[ri];
+  for(let k=0;k<r.n;k++){
+   const p1=petalPoint(r,k,.12,.5,bloom),p2=petalPoint(r,k,.96,.5,bloom);
+   const a=project(p1,rot,cx,cy,scale),b=project(p2,rot,cx,cy,scale);
+   ctx.beginPath();ctx.moveTo(a.x,a.y);
+   const mid=project(petalPoint(r,k,.58,.98,bloom),rot,cx,cy,scale);
+   const mid2=project(petalPoint(r,k,.58,.02,bloom),rot,cx,cy,scale);
+   ctx.quadraticCurveTo(mid.x,mid.y,b.x,b.y);ctx.quadraticCurveTo(mid2.x,mid2.y,a.x,a.y);ctx.closePath();
+   let grad=ctx.createLinearGradient(a.x,a.y,b.x,b.y);
+   const colors=[['#ffacd9','#a82d78'],['#ff9dce','#9a236c'],['#ff83c1','#851d62'],['#ffc0e2','#a52c78']][ri];
+   grad.addColorStop(0,colors[0]);grad.addColorStop(1,colors[1]);
+   ctx.globalAlpha=.10+.10*bloom;ctx.fillStyle=grad;ctx.fill();ctx.globalAlpha=1;
+  }
+ }
+ // Sort by depth so the 3D text-petals overlap naturally.
+ const projected=[];
+ for(let i=0;i<words.length;i++){
+  const w=words[i],r=rings[w.ri],p=petalPoint(r,w.k,w.u,w.v,bloom);
+  const q=project(p,rot,cx,cy,scale);
+  if(q.y<cy-scale*.72||q.y>cy+scale*.30)continue;
+  projected.push({w,q});
+ }
+ projected.sort((a,b)=>a.q.z-b.q.z);
+ ctx.textAlign='center';ctx.textBaseline='middle';
+ for(let i=0;i<projected.length;i++){
+  const {w,q}=projected[i];
+  const depth=Math.max(.28,Math.min(1.15,1-q.z*.22));
+  ctx.globalAlpha=w.alpha*depth*(.35+.65*bloom);
+  ctx.fillStyle=['#ffe8f6','#ffd1e9','#ffb8dc','#ff9bce'][w.ri];
+  const fs=Math.max(2.5,Math.min(7.5,w.size*scale*.0064));
+  ctx.font=`600 ${fs}px Georgia,serif`;
+  ctx.fillText('I LOVE YOU',q.x,q.y);
+ }
+ ctx.globalAlpha=1;
+ // bright centre and tiny floating glints
+ let core=ctx.createRadialGradient(cx,cy-scale*.02,1,cx,cy-scale*.02,scale*.13);
+ core.addColorStop(0,'rgba(255,245,252,.95)');core.addColorStop(.18,'rgba(255,170,218,.65)');core.addColorStop(1,'rgba(255,80,175,0)');
+ ctx.fillStyle=core;ctx.beginPath();ctx.arc(cx,cy-scale*.02,scale*.13,0,TAU);ctx.fill();
+ for(let i=0;i<48;i++){
+  let x=(i*97+t*.009)%W,y=(i*151+Math.sin(t*.001+i)*28+H)%H;
+  ctx.globalAlpha=.12+.35*(.5+.5*Math.sin(t*.002+i));ctx.fillStyle='#ffd8ee';ctx.fillRect(x,y,1.2,1.2);
+ }
+ ctx.globalAlpha=1;
+}
+function animate(t){if(t-last>24){render(t);last=t}requestAnimationFrame(animate)}
+function chime(){if(!sound)return;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();let o=audio.createOscillator(),g=audio.createGain();o.type='sine';o.frequency.setValueAtTime(523,audio.currentTime);o.frequency.exponentialRampToValueAtTime(784,audio.currentTime+.45);g.gain.setValueAtTime(.0001,audio.currentTime);g.gain.exponentialRampToValueAtTime(.035,audio.currentTime+.04);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.9);o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.92)}catch(e){}}
+function replay(){start=performance.now();chime()}
+document.getElementById('sound').onclick=()=>{sound=!sound;document.getElementById('sound').textContent=sound?'♫ SOUND ON':'♫ SOUND OFF';chime()};
+document.getElementById('replay').onclick=replay;canvas.addEventListener('pointerdown',replay);
+addEventListener('resize',resize);resize();build();requestAnimationFrame(animate);
+})();
+</script>
+</body></html>
